@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% block title %}Library Borrowing System{% endblock %}
+
+{% block topbar_right %}
+<span class="stat">{{ total }} books</span>
+<span class="stat">{{ available }} available</span>
+<span class="stat">{{ borrowed }} borrowed</span>
+<form action="{{ url_for('reset') }}" method="POST"
+      onsubmit="return confirm('Reset the library to the sample books?');">
+  <button type="submit" class="btn-ghost">Reset library</button>
+</form>
+{% endblock %}
+
+{% block content %}
+{% macro tile(book, idx) %}
+<div class="tile">
+  <div class="tile-media">
+    {% if book.cover %}
+      <img class="tile-cover" src="{{ url_for('static', filename='uploads/' ~ book.cover) }}"
+           alt="Cover of {{ book.title }}">
+    {% else %}
+      <div class="tile-cover g-{{ idx % 6 }}"></div>
+    {% endif %}
+    {% if book.category %}<span class="tile-badge">{{ book.category }}</span>{% endif %}
+    <span class="tile-status tile-status-{{ book.status_key }}">{{ book.status }}</span>
+  </div>
+  <div class="tile-title">{{ book.title }}</div>
+  <div class="tile-author">{{ book.author }}</div>
+</div>
+{% endmacro %}
+
+{# One row of cards: a looping strip when there are many books, else a swipe row #}
+{% macro shelf(books) %}
+  {% if books|length >= marquee_min %}
+  <div class="marquee" style="--n: {{ books|length }}">
+    <div class="marquee-track">
+      {% for copy in range(6) %}
+      <div class="marquee-set"{% if copy %} aria-hidden="true"{% endif %}>
+        {% for book in books %}
+          {{ tile(book, loop.index0) }}
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% else %}
+  <div class="tile-row">
+    {% for book in books %}
+      {{ tile(book, loop.index0) }}
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+<div class="col-left">
+  <section class="hero" id="hero">
+    {% for b in featured %}
+    <div class="hero-bg{% if loop.first %} active{% endif %}"
+         {% if b.cover %}style="background-image: url('{{ url_for('static', filename='uploads/' ~ b.cover) }}')"{% endif %}></div>
+    {% endfor %}
+
+    <div>
+      <h1>Discover</h1>
+      <p>Featured pick</p>
+    </div>
+
+    <div class="hero-slides">
+      {% for b in featured %}
+      <div class="hero-pick hero-slide{% if loop.first %} active{% endif %}">
+        {% if b.cover %}
+          <img class="hero-cover"
+               src="{{ url_for('static', filename='uploads/' ~ b.cover) }}"
+               alt="{{ b.title }} cover">
+        {% else %}
+          <div class="hero-cover hero-cover--blank"></div>
+        {% endif %}
+
+        <div class="hero-info">
+          <h2>{{ b.title }}</h2>
+          <p>{{ b.author }}</p>
+          {% if b.category %}<p class="hero-cat">{{ b.category }}</p>{% endif %}
+          <span class="pill pill-{{ b.status_key }}">{{ b.status }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="hero-foot">
+      <span>{{ total }} books in the library</span>
+      {% if featured|length > 1 %}
+      <div class="hero-dots">
+        {% for b in featured %}
+        <button type="button" class="hero-dot{% if loop.first %} active{% endif %}" aria-label="Show {{ b.title }}"></button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <button type="button" class="btn-light" data-bs-toggle="modal" data-bs-target="#viewAllModal">View all &gt;</button>
+    </div>
+  </section>
+
+  <div class="search-panel">
+    <form action="{{ url_for('index') }}" method="GET" class="search-form">
+      <button type="submit" class="search-icon" aria-label="Search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+      </button>
+      <input name="q" value="{{ q }}" placeholder="Search by title, author or category" autocomplete="off">
+      <input type="hidden" name="per_page" value="{{ per_page }}">
+      {% if q %}
+      <button type="button" class="btn-clear" data-href="{{ url_for('index') }}" onclick="window.location.href = this.dataset.href">Clear</button>
+      {% endif %}
+    </form>
+    <button type="button" class="fab" data-bs-toggle="modal" data-bs-target="#addModal" aria-label="Add book">+</button>
+  </div>
+
+  <div class="list-label">{% if q %}Results for &ldquo;{{ q }}&rdquo;{% else %}All books{% endif %}</div>
+
+  <div id="books-table">
+    <table class="books-table">
+      <thead>
+        <tr><th>ID</th><th>Title</th><th>Author</th><th>Category</th><th>Status</th><th>Action</th></tr>
+      </thead>
+      <tbody>
+        {% for book in books %}
+        <tr>
+          <td class="td-id">{{ book.book_id }}</td>
+          <td class="td-title">{{ book.title }}</td>
+          <td>{{ book.author }}</td>
+          <td>{% if book.category %}<span class="cat-chip">{{ book.category }}</span>{% else %}&ndash;{% endif %}</td>
+          <td>
+            <span class="pill pill-{{ book.status_key }}">{{ book.status }}</span>
+          </td>
+          <td class="td-actions">
+            {% if book.can_borrow %}
+            <form action="{{ url_for('borrow') }}" method="POST">
+              <input type="hidden" name="book_id" value="{{ book.book_id }}">
+              <input type="hidden" name="q" value="{{ q }}">
+              <input type="hidden" name="page" value="{{ page }}">
+              <input type="hidden" name="per_page" value="{{ per_page }}">
+              <button type="submit" class="btn-borrow">Borrow</button>
+            </form>
+            {% elif not book.available %}
+            <form action="{{ url_for('return_book') }}" method="POST">
+              <input type="hidden" name="book_id" value="{{ book.book_id }}">
+              <input type="hidden" name="q" value="{{ q }}">
+              <input type="hidden" name="page" value="{{ page }}">
+              <input type="hidden" name="per_page" value="{{ per_page }}">
+              <button type="submit" class="btn-return">Return</button>
+            </form>
+            {% else %}
+            <button type="button" class="btn-borrow" disabled
+                    title="This book was already borrowed once and cannot be borrowed again">Borrow</button>
+            {% endif %}
+            <button type="button" class="btn-delete" title="Delete book" aria-label="Delete {{ book.title }}"
+                    data-bs-toggle="modal" data-bs-target="#deleteModal"
+                    data-book-id="{{ book.book_id }}" data-book-title="{{ book.title }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            </button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty">No books found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="table-footer">
+      <div class="showing">
+        Showing <strong>{{ first }}&ndash;{{ last }}</strong> of <strong>{{ found }}</strong> books
+      </div>
+      <div class="footer-right">
+        <form action="{{ url_for('index') }}" method="GET" class="per-page">
+          <input type="hidden" name="q" value="{{ q }}">
+          <label for="per_page">Show</label>
+          <select id="per_page" name="per_page" onchange="this.form.submit()">
+            {% for n in per_page_options %}
+            <option value="{{ n }}" {% if n == per_page %}selected{% endif %}>{{ n }}</option>
+            {% endfor %}
+          </select>
+          <span>per page</span>
+        </form>
+        <nav class="pager" aria-label="Pages">
+          {% if page > 1 %}
+            <a class="pg" href="{{ url_for('index', q=q, per_page=per_page, page=page - 1) }}" aria-label="Previous page">&lsaquo;</a>
+          {% else %}
+            <span class="pg disabled">&lsaquo;</span>
+          {% endif %}
+          {% for n in page_numbers %}
+            {% if n is none %}
+              <span class="pg gap">&hellip;</span>
+            {% elif n == page %}
+              <span class="pg active" aria-current="page">{{ n }}</span>
+            {% else %}
+              <a class="pg" href="{{ url_for('index', q=q, per_page=per_page, page=n) }}">{{ n }}</a>
+            {% endif %}
+          {% endfor %}
+          {% if page < pages %}
+            <a class="pg" href="{{ url_for('index', q=q, per_page=per_page, page=page + 1) }}" aria-label="Next page">&rsaquo;</a>
+          {% else %}
+            <span class="pg disabled">&rsaquo;</span>
+          {% endif %}
+        </nav>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="col-right">
+  <section class="book-section">
+    <h2 class="section-title">Collections</h2>
+
+    {% if not all_books %}
+      <p class="text-muted">No books yet.</p>
+    {% else %}
+
+    <div class="shelf">
+      <div class="shelf-head">
+        <h3 class="shelf-title" style="--dot: #a78bfa">All books</h3>
+        <button type="button" class="shelf-more" data-bs-toggle="modal" data-bs-target="#viewAllModal" aria-label="Show all books">&rsaquo;</button>
+      </div>
+      {{ shelf(all_books) }}
+    </div>
+
+    {% for name, books in sections %}
+    <div class="shelf">
+      <div class="shelf-head">
+        <h3 class="shelf-title" style="--dot: {{ ['#34d399', '#f472b6', '#60a5fa', '#fbbf24'][loop.index0 % 4] }}">{{ name }}</h3>
+        <a class="shelf-more" href="{{ url_for('index', q=name) }}" aria-label="Show {{ name }} books">&rsaquo;</a>
+      </div>
+      {{ shelf(books) }}
+    </div>
+    {% endfor %}
+
+    {% endif %}
+  </section>
+</div>
+
+<!-- View all modal -->
+<div class="modal fade" id="viewAllModal" tabindex="-1" aria-labelledby="viewAllLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content modern">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title fs-4" id="viewAllLabel">All books</h2>
+          <p class="modal-sub">{{ total }} books &middot; {{ available }} available</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="book-grid">
+          {% for book in all_books %}
+            {{ tile(book, loop.index0) }}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete confirmation modal -->
+<div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm-confirm">
+    <form class="modal-content modern" action="{{ url_for('delete') }}" method="POST">
+      <input type="hidden" name="book_id" id="delete-book-id">
+      <input type="hidden" name="q" value="{{ q }}">
+      <input type="hidden" name="page" value="{{ page }}">
+      <input type="hidden" name="per_page" value="{{ per_page }}">
+      <div class="modal-body text-center confirm-body">
+        <div class="confirm-icon">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        </div>
+        <h2 class="modal-title fs-5" id="deleteModalLabel">Delete this book?</h2>
+        <p class="modal-sub"><strong id="delete-book-title"></strong> will be removed from the library. This cannot be undone.</p>
+      </div>
+      <div class="modal-footer confirm-footer">
+        <button type="button" class="btn-ghost" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn-danger-solid">Delete</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Add book modal -->
+<div class="modal fade" id="addModal" tabindex="-1" aria-labelledby="addModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content modern" action="{{ url_for('add') }}" method="POST" enctype="multipart/form-data">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title fs-4" id="addModalLabel">Add a book</h2>
+          <p class="modal-sub">Fill in the details to add it to the library.</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="form-floating mb-3">
+          <input id="book_id" name="book_id" class="form-control" placeholder="Book ID" autocomplete="off">
+          <label for="book_id">Book ID</label>
+        </div>
+        <div class="form-floating mb-3">
+          <input id="title" name="title" class="form-control" placeholder="Title" autocomplete="off">
+          <label for="title">Title</label>
+        </div>
+        <div class="form-floating mb-3">
+          <input id="author" name="author" class="form-control" placeholder="Author" autocomplete="off">
+          <label for="author">Author</label>
+        </div>
+        <div class="form-floating mb-3">
+          <select id="category" name="category" class="form-select">
+            <option value="" selected disabled>Choose a category</option>
+            {% for c in categories %}
+            <option value="{{ c }}">{{ c }}</option>
+            {% endfor %}
+          </select>
+          <label for="category">Category</label>
+        </div>
+
+        <label for="cover" class="upload">
+          <span class="upload-preview" id="cover-preview">+</span>
+          <span class="upload-text">
+            <strong id="cover-name">Upload book cover</strong>
+            <small>PNG, JPG, GIF or WEBP, up to 2 MB (optional)</small>
+          </span>
+        </label>
+        <input type="file" id="cover" name="cover" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-ghost" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn-add">Add book</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Discover banner: change the featured book every 5 seconds.
+  (function () {
+    var bgs = document.querySelectorAll('.hero-bg');
+    var slides = document.querySelectorAll('.hero-slide');
+    var dots = document.querySelectorAll('.hero-dot');
+    var hero = document.getElementById('hero');
+    if (slides.length < 2) return;
+    var current = 0, timer = null;
+
+    function show(n) {
+      slides[current].classList.remove('active');
+      bgs[current].classList.remove('active');
+      dots[current].classList.remove('active');
+      current = (n + slides.length) % slides.length;
+      slides[current].classList.add('active');
+      bgs[current].classList.add('active');
+      dots[current].classList.add('active');
+    }
+    function start() { stop(); timer = setInterval(function () { show(current + 1); }, 5000); }
+    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+
+    dots.forEach(function (dot, n) {
+      dot.addEventListener('click', function () { show(n); start(); });
+    });
+    hero.addEventListener('mouseenter', stop);
+    hero.addEventListener('mouseleave', start);
+    start();
+  })();
+</script>
+<script>
+  var deleteModal = document.getElementById('deleteModal');
+  deleteModal.addEventListener('show.bs.modal', function (event) {
+    var btn = event.relatedTarget;
+    document.getElementById('delete-book-id').value = btn.dataset.bookId;
+    document.getElementById('delete-book-title').textContent = '\u201c' + btn.dataset.bookTitle + '\u201d';
+  });
+</script>
+<script>
+  var coverInput = document.getElementById('cover');
+  coverInput.addEventListener('change', function () {
+    var file = coverInput.files[0];
+    var preview = document.getElementById('cover-preview');
+    if (file) {
+      preview.style.backgroundImage = 'url(' + URL.createObjectURL(file) + ')';
+      preview.textContent = '';
+      document.getElementById('cover-name').textContent = file.name;
+    }
+  });
+</script>
+{% if scroll %}
+<script>document.getElementById('books-table').scrollIntoView();</script>
+{% endif %}
+{% endblock %}
